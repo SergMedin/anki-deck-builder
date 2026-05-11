@@ -1,0 +1,40 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.coverage
+.coverage.*
+coverage.xml
+.cache/
+htmlcov/
+
+# Virtual environments
+.venv/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.ty/
+.mypy_cache/
+.pyre/
+.tox/
+.nox/
+
+# Generated Anki decks and local exports
+*.apkg
+*.anki2
+*.colpkg
+exports/
+output/
+
+# Local logs and OS files
+*.log
+.DS_Store

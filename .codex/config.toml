@@ -1,0 +1,40 @@
+# Проектный файл настроек для OpenAI Codex.
+# Codex использует этот файл только после доверия к `.codex/` слою проекта.
+
+# Unattended-режим для проектных задач: Codex не должен останавливаться с
+# запросом подтверждения, пока работает внутри заданной песочницы.
+approval_policy = "never"
+approvals_reviewer = "auto_review"
+sandbox_mode = "workspace-write"
+default_permissions = "workspace"
+web_search = "live"
+allow_login_shell = false
+
+[shell_environment_policy.set]
+# Проектные команды `just` и `uv` должны работать внутри рабочей области и не
+# запрашивать повышение прав только из-за домашних кэшей инструментов.
+UV_CACHE_DIR = ".cache/uv"
+PRE_COMMIT_HOME = ".cache/pre-commit"
+PIP_CACHE_DIR = ".cache/pip"
+
+[sandbox_workspace_write]
+network_access = true
+writable_roots = []
+
+[agents]
+max_threads = 3
+max_depth = 1
+
+# QA-субагент должен проверять веб-интерфейс через браузер без ручных запросов
+# на каждый переход, клик и снимок страницы.
+[mcp_servers.chrome-devtools]
+enabled = true
+default_tools_approval_mode = "approve"
+
+[permissions.workspace.filesystem]
+"/" = "read"
+":project_roots" = { "." = "write" }
+
+[permissions.workspace.network]
+enabled = true
+mode = "full"

@@ -1,0 +1,20 @@
+minimum_pre_commit_version: "4.0.0"
+fail_fast: true
+
+repos:
+  - repo: local
+    hooks:
+      - id: quick-check
+        name: Быстрая проверка `just quick-check`
+        entry: just quick-check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: full-check
+        name: Полная проверка `just check`
+        entry: just check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
