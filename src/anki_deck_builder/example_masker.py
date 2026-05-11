@@ -3,36 +3,68 @@
 from __future__ import annotations
 
 import html
+import re
+from dataclasses import dataclass
 
 from bs4.element import Tag
 
 MASK_CLASSES = {"cl", "eb"}
+HIDDEN_WHOLE_EXAMPLE = "<mark>[example hidden]</mark>"
+SPACE_BEFORE_PUNCTUATION = re.compile(r"\s+([,.;:!?])")
+WHITESPACE = re.compile(r"\s+")
 
 
-def mask_marked_example(example_node: Tag, word: str) -> str:
-    """Скрыть размеченную Oxford-фразу или весь пример целиком."""
-    found_markup = False
+@dataclass(frozen=True)
+class MaskedExampleResult:
+    """Скрытый пример и размер скрытого фрагмента."""
+
+    html: str
+    hidden_word_count: int | None
+
+
+def mask_marked_example_result(example_node: Tag, word: str) -> MaskedExampleResult:
+    """Скрыть пример и вернуть, сколько слов спрятано явной Oxford-разметкой."""
     parts: list[str] = []
+    hidden_word_count = 0
 
     for child in example_node.children:
-        parts.append(_render_node(child, word, masked_parent=False))
-        if isinstance(child, Tag) and _is_mask_node(child, word):
-            found_markup = True
+        rendered, count = _render_node(child, word)
+        parts.append(rendered)
+        hidden_word_count += count
 
-    if not found_markup:
-        return "<mark>[example hidden]</mark>"
-    return "".join(parts)
+    if hidden_word_count == 0:
+        return MaskedExampleResult(HIDDEN_WHOLE_EXAMPLE, None)
+    return MaskedExampleResult(_normalize_html_spacing("".join(parts)), hidden_word_count)
 
 
-def _render_node(node: object, word: str, *, masked_parent: bool) -> str:
+def _render_node(node: object, word: str) -> tuple[str, int]:
     """Рекурсивно отрендерить узел примера."""
     if isinstance(node, str):
-        return "<mark>[...]</mark>" if masked_parent else html.escape(node)
+        return html.escape(node), 0
     if not isinstance(node, Tag):
-        return ""
+        return "", 0
 
-    should_mask = masked_parent or _is_mask_node(node, word)
-    return "".join(_render_node(child, word, masked_parent=should_mask) for child in node.children)
+    if _is_mask_node(node, word):
+        return "<mark>[...]</mark>", _hidden_word_count(node.get_text(" ", strip=True))
+
+    parts: list[str] = []
+    hidden_word_count = 0
+    for child in node.children:
+        rendered, count = _render_node(child, word)
+        parts.append(rendered)
+        hidden_word_count += count
+    return "".join(parts), hidden_word_count
+
+
+def _hidden_word_count(value: str) -> int:
+    """Посчитать, сколько слов скрывает Oxford-разметка."""
+    return max(1, len(re.findall(r"[A-Za-z]+(?:[-'][A-Za-z]+)?", value)))
+
+
+def _normalize_html_spacing(value: str) -> str:
+    """Убрать пробелы, появившиеся на границах HTML-разметки Oxford."""
+    collapsed = WHITESPACE.sub(" ", value).strip()
+    return SPACE_BEFORE_PUNCTUATION.sub(r"\1", collapsed)
 
 
 def _is_mask_node(node: Tag, word: str) -> bool:
@@ -47,24 +79,3 @@ def _is_mask_node(node: Tag, word: str) -> bool:
     if not classes.intersection(MASK_CLASSES):
         return False
     return word.casefold() in node.get_text(" ", strip=True).casefold()
-
-
-def render_list_html(items: tuple[str, ...] | list[str]) -> str:
-    """Отрендерить HTML-список с экранированием значений."""
-    if not items:
-        return ""
-    rendered = "".join(f"<li>{html.escape(item)}</li>" for item in items)
-    return f"<ol>{rendered}</ol>"
-
-
-def render_masked_examples_html(examples: tuple[str, ...]) -> str:
-    """Совместимый рендер для уже подготовленных masked HTML."""
-    if not examples:
-        return ""
-    rendered = "".join(f"<li>{_normalize_legacy_placeholder(example)}</li>" for example in examples)
-    return f"<ol>{rendered}</ol>"
-
-
-def _normalize_legacy_placeholder(example: str) -> str:
-    """Убрать старый русский плейсхолдер из кэшированных примеров."""
-    return example.replace("[пример скрыт]", "[example hidden]")

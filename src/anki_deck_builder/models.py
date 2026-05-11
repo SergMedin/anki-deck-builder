@@ -9,7 +9,7 @@ CEFR_ORDER: tuple[str, ...] = ("A1", "A2", "B1", "B2", "C1")
 OXFORD_WORDLIST_URL = "https://www.oxfordlearnersdictionaries.com/wordlists/oxford3000-5000"
 SOURCE_NAME = "Oxford Learner's Dictionaries"
 SOURCE_VERSION = "Oxford 5000"
-PARSER_VERSION = "oxford-html-v3"
+PARSER_VERSION = "oxford-html-v5"
 BUILD_VERSION = "anki-deck-builder-0.1.0"
 DEFAULT_SHUFFLE_SEED = 42
 CEFR_DUE_BLOCK_SIZE = 10_000
@@ -56,6 +56,24 @@ class RawDictionaryEntry:
 
 
 @dataclass(frozen=True)
+class SenseExample:
+    """Пример, привязанный к конкретному значению Oxford."""
+
+    text: str
+    masked_html: str
+    hidden_word_count: int | None
+
+
+@dataclass(frozen=True)
+class Sense:
+    """Одно значение Oxford: определение, примеры и локальные синонимы."""
+
+    definition: str
+    examples: tuple[SenseExample, ...]
+    synonyms: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class NormalizedEntry:
     """Нормализованная словарная запись для предпросмотра и Anki."""
 
@@ -67,10 +85,7 @@ class NormalizedEntry:
     ipa_american: str
     audio_british_url: str
     audio_american_url: str
-    definitions: tuple[str, ...]
-    examples: tuple[str, ...]
-    examples_masked_html: tuple[str, ...]
-    synonyms: tuple[str, ...]
+    senses: tuple[Sense, ...]
     card_due_positions: tuple[int, ...] = ()
     source_name: str = SOURCE_NAME
     source_version: str = SOURCE_VERSION
@@ -84,7 +99,6 @@ class BuildOptions:
     range_start: int
     range_end: int
     max_definitions: int
-    max_examples: int
     include_audio: bool
     english_variant: EnglishVariant
     include_synonyms: bool

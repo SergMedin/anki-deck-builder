@@ -8,7 +8,14 @@ import pytest
 
 from anki_deck_builder.cache import LocalCache
 from anki_deck_builder.errors import CacheError
-from anki_deck_builder.models import Catalog, CatalogEntry, CatalogMetadata, NormalizedEntry
+from anki_deck_builder.models import (
+    Catalog,
+    CatalogEntry,
+    CatalogMetadata,
+    NormalizedEntry,
+    Sense,
+    SenseExample,
+)
 
 
 def _catalog() -> Catalog:
@@ -44,10 +51,19 @@ def _normalized() -> NormalizedEntry:
         ipa_american="/əˈbaʊt/",
         audio_british_url="https://www.oxfordlearnersdictionaries.com/media/about_gb.mp3",
         audio_american_url="",
-        definitions=("on the subject of somebody/something",),
-        examples=("a book about flowers",),
-        examples_masked_html=("a book <mark>[...]</mark> flowers",),
-        synonyms=(),
+        senses=(
+            Sense(
+                definition="on the subject of somebody/something",
+                examples=(
+                    SenseExample(
+                        text="a book about flowers",
+                        masked_html="a book <mark>[...]</mark> flowers",
+                        hidden_word_count=1,
+                    ),
+                ),
+                synonyms=(),
+            ),
+        ),
     )
 
 
@@ -80,6 +96,18 @@ def test_audio_cache_rejects_empty_files(tmp_path: Path) -> None:
 
     with pytest.raises(CacheError, match="пустой аудиофайл"):
         cache.save_audio(url, "british", b"")
+
+
+def test_audio_cache_rejects_existing_empty_file(tmp_path: Path) -> None:
+    """Поврежденный пустой аудиофайл не считается промахом кэша."""
+    cache = LocalCache(tmp_path)
+    url = "https://www.oxfordlearnersdictionaries.com/media/about.mp3"
+    path = cache.audio_path(url, "british")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"")
+
+    with pytest.raises(CacheError, match="Аудиокэш поврежден"):
+        cache.load_audio_path(url, "british")
 
 
 def test_audio_cache_returns_existing_file(tmp_path: Path) -> None:

@@ -23,9 +23,11 @@ just docs-check
 
 ## Набор документов
 
-- `README.md` - статус проекта и основные команды.
+- `README.md` - публичная витрина продукта и Harness-методологии.
 - `AGENTS.md` - правила работы для ИИ-агентов.
 - `.codex/config.toml` - проектные настройки Codex.
+- `.streamlit/config.toml` - локальные настройки Streamlit для выключения
+  телеметрии и developer toolbar.
 - `docs/README.md` - правила документации.
 - `docs/definition-of-done.md` - критерии готовности изменений.
 - `docs/non-goals.md` - явные границы проекта и первой версии.

@@ -11,7 +11,6 @@ import requests
 
 from anki_deck_builder.cache import LocalCache
 from anki_deck_builder.errors import AnkiConnectError, BuildError
-from anki_deck_builder.example_masker import render_list_html, render_masked_examples_html
 from anki_deck_builder.http_client import Fetcher
 from anki_deck_builder.models import (
     BUILD_VERSION,
@@ -21,9 +20,10 @@ from anki_deck_builder.models import (
     NormalizedEntry,
 )
 from anki_deck_builder.preview import (
-    limited_definitions,
-    limited_examples,
-    limited_masked_examples,
+    limited_senses,
+    render_definitions_html,
+    render_examples_html,
+    render_synonyms_html,
     selected_audio_url,
     validate_entry_for_options,
 )
@@ -81,7 +81,7 @@ CSS = """
   }
 }
 .note {
-  max-width: 34rem;
+  max-width: 36rem;
   margin: 0 auto;
   padding: 0.2rem 0;
 }
@@ -126,19 +126,46 @@ CSS = """
   margin: 0.2rem 0 0.45rem;
 }
 .block {
-  margin: 0.65rem 0 0;
+  margin: 0.58rem 0 0;
 }
-.definition ol,
-.example ol,
-.synonyms ol {
-  margin: 0.25rem auto 0;
-  padding: 0;
-  list-style-position: inside;
+.definition,
+.example,
+.synonyms {
+  text-align: center;
 }
-.definition li,
-.example li,
-.synonyms li {
-  margin: 0.16rem 0;
+.sense-list {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0.22rem auto 0;
+  padding-left: 1.25rem;
+  text-align: left;
+}
+.definition-list {
+  list-style-position: outside;
+}
+.example-list,
+.synonyms-list {
+  list-style: none;
+  padding-left: 0;
+}
+.sense-list li {
+  margin: 0.12rem 0;
+}
+.empty,
+.sense-number {
+  color: #98a2b3;
+}
+.card.nightMode .empty,
+.card.nightMode .sense-number,
+.night_mode .card .empty,
+.night_mode .card .sense-number {
+  color: #7d8998;
+}
+@media (prefers-color-scheme: dark) {
+  .empty,
+  .sense-number {
+    color: #7d8998;
+  }
 }
 .label {
   color: #0f766e;
@@ -153,15 +180,28 @@ CSS = """
     color: #5eead4;
   }
 }
+.example {
+  color: #344054;
+}
+.example-list li {
+  font-style: italic;
+}
 .synonyms {
   color: #667085;
   font-size: 0.93rem;
+}
+.card.nightMode .example,
+.night_mode .card .example {
+  color: #cbd5e1;
 }
 .card.nightMode .synonyms,
 .night_mode .card .synonyms {
   color: #a8b3c2;
 }
 @media (prefers-color-scheme: dark) {
+  .example {
+    color: #cbd5e1;
+  }
   .synonyms {
     color: #a8b3c2;
   }
@@ -197,7 +237,7 @@ a {
     color: #93c5fd;
   }
 }
-hr {
+hr#answer {
   border: 0;
   border-top: 1px solid rgba(102, 112, 133, 0.28);
   margin: 0.8rem 0;
@@ -213,19 +253,16 @@ CARD_TEMPLATES: list[dict[str, str]] = [
   <p class="meta">{{part_of_speech}} · {{cefr}}</p>
   <p class="ipa">{{ipa}}</p>
   <p class="sound">{{audio}}</p>
-  {{#examples_masked_html}}
-  <div class="block example"><span class="label">Ex.:</span> {{examples_masked_html}}</div>
-  {{/examples_masked_html}}
+  {{#examples_full_html}}
+  <div class="block example"><span class="label">Ex.:</span> {{examples_full_html}}</div>
+  {{/examples_full_html}}
 </section>
 """,
         "Back": """
 {{FrontSide}}
-<hr>
+<hr id=answer>
 <section class="note card-back">
   <div class="block definition">{{definitions_html}}</div>
-  {{#examples_full_html}}
-  <div class="block example"><span class="label">Ex.:</span> {{examples_full_html}}</div>
-  {{/examples_full_html}}
   {{#synonyms_html}}
   <div class="block synonyms"><span class="label">Syn.:</span> {{synonyms_html}}</div>
   {{/synonyms_html}}
@@ -246,7 +283,7 @@ CARD_TEMPLATES: list[dict[str, str]] = [
 """,
         "Back": """
 {{FrontSide}}
-<hr>
+<hr id=answer>
 <section class="note card-back">
   <h1 class="headword">{{word}}</h1>
   <p class="ipa">{{ipa}}</p>
@@ -254,6 +291,9 @@ CARD_TEMPLATES: list[dict[str, str]] = [
   {{#examples_full_html}}
   <div class="block example"><span class="label">Ex.:</span> {{examples_full_html}}</div>
   {{/examples_full_html}}
+  {{#synonyms_html}}
+  <div class="block synonyms"><span class="label">Syn.:</span> {{synonyms_html}}</div>
+  {{/synonyms_html}}
   <p class="source"><a href="{{entry_url}}">Oxford</a></p>
 </section>
 """,
@@ -582,9 +622,13 @@ def _sound_ref(filename: str) -> str:
 
 def selected_ipa(entry: NormalizedEntry, options: BuildOptions) -> str:
     """Вернуть IPA выбранного варианта английского."""
-    if options.english_variant == "british":
-        return entry.ipa_british
-    return entry.ipa_american
+    match options.english_variant:
+        case "british":
+            return entry.ipa_british
+        case "american":
+            return entry.ipa_american
+        case _:
+            raise BuildError(f"Неизвестный вариант английского: {options.english_variant}")
 
 
 def _quote_search_value(value: str) -> str:
@@ -749,7 +793,9 @@ def _audio_file_for_entry(entry: NormalizedEntry, context: AnkiUploadContext) ->
         return ""
 
     audio_url = canonicalize_media_url(selected_audio_url(entry, options))
-    cached_path = context.cache.load_audio_path(audio_url, options.english_variant)
+    cached_path = None
+    if not options.force_refresh:
+        cached_path = context.cache.load_audio_path(audio_url, options.english_variant)
     if cached_path is None:
         context.stats.audio_misses += 1
         result = context.fetcher.fetch_bytes(audio_url)
@@ -769,10 +815,8 @@ def _fields_for_entry(entry: NormalizedEntry, context: AnkiUploadContext) -> dic
     validate_entry_for_options(entry, options)
     audio_filename = _audio_file_for_entry(entry, context)
     selected_audio = _sound_ref(audio_filename) if audio_filename else ""
-    definitions = limited_definitions(entry, options)
-    examples = limited_examples(entry, options)
-    masked_examples = limited_masked_examples(entry, options)
-    synonyms_html = render_list_html(entry.synonyms) if options.include_synonyms else ""
+    senses = limited_senses(entry, options)
+    synonyms_html = render_synonyms_html(senses) if options.include_synonyms else ""
 
     return {
         DEDUP_FIELD: duplicate_key(entry.word, entry.part_of_speech),
@@ -782,9 +826,9 @@ def _fields_for_entry(entry: NormalizedEntry, context: AnkiUploadContext) -> dic
         "cefr": html.escape(entry.cefr),
         "ipa": html.escape(selected_ipa(entry, options)),
         "audio": selected_audio,
-        "definitions_html": render_list_html(definitions),
-        "examples_masked_html": render_masked_examples_html(masked_examples),
-        "examples_full_html": render_list_html(examples),
+        "definitions_html": render_definitions_html(senses),
+        "examples_masked_html": render_examples_html(senses, masked=True),
+        "examples_full_html": render_examples_html(senses, masked=False),
         "synonyms_html": synonyms_html,
         "source_name": html.escape(entry.source_name),
         "source_version": html.escape(entry.source_version),

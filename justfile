@@ -75,6 +75,7 @@ docs-check:
 harness-check:
     uv run python scripts/check_docs_contract.py
     uv run python scripts/check_codex_config.py
+    uv run python scripts/check_streamlit_config.py
     uv run python scripts/check_artifacts.py
 
 # Проверить актуальность uv.lock.

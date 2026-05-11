@@ -94,7 +94,6 @@ def _options() -> BuildOptions:
         range_start=1,
         range_end=5,
         max_definitions=1,
-        max_examples=1,
         include_audio=True,
         english_variant="american",
         include_synonyms=False,

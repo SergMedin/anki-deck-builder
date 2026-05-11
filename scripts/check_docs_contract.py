@@ -15,8 +15,17 @@ REQUIRED_TEXT: dict[str, tuple[str, ...]] = {
         "docs/implementation-contract.md",
         "docs/non-goals.md",
         "docs/definition-of-done.md",
+        ".streamlit/config.toml",
         "Chrome DevTools MCP",
+        "Harness Methodology",
+        "Quality Gates",
         "just check",
+    ),
+    "docs/README.md": (
+        "публичная витрина продукта и Harness-методологии",
+        ".codex/config.toml",
+        ".streamlit/config.toml",
+        "just docs-check",
     ),
     "AGENTS.md": (
         "docs/definition-of-done.md",
@@ -50,7 +59,7 @@ REQUIRED_TEXT: dict[str, tuple[str, ...]] = {
     ),
     "docs/acceptance-scenario.md": (
         "Приемочный сценарий V1",
-        "10 новыми заметками",
+        "новыми заметками",
         "20 карточками",
         "Upload to Anki",
         "English::Oxford 5000",
@@ -64,6 +73,7 @@ REQUIRED_TEXT: dict[str, tuple[str, ...]] = {
         "dedupe_key",
         "запасные реализации запрещены",
         "Streamlit",
+        "gatherUsageStats",
     ),
     "docs/definition-of-done.md": (
         "docs/non-goals.md",
@@ -86,6 +96,12 @@ REQUIRED_TEXT: dict[str, tuple[str, ...]] = {
     ),
 }
 
+README_HARNESS_SECTIONS = {
+    "## Harness Methodology",
+    "## Harness Map",
+    "## Quality Gates",
+}
+
 
 def read_text(path: str) -> str:
     """Прочитать файл проекта."""
@@ -103,9 +119,50 @@ def check_required_text() -> list[str]:
     return failures
 
 
+def content_lines_by_section(text: str) -> dict[str, int]:
+    """Посчитать содержательные строки README по разделам второго уровня."""
+    result: dict[str, int] = {}
+    section = "__intro__"
+    in_code_block = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("```"):
+            in_code_block = not in_code_block
+            continue
+        if in_code_block or not line:
+            continue
+        if line.startswith("## "):
+            section = line
+            result.setdefault(section, 0)
+            continue
+        if line.startswith("# "):
+            continue
+        if line.startswith("![") or line.startswith("<") or line.startswith(">"):
+            continue
+        result[section] = result.get(section, 0) + 1
+    return result
+
+
+def check_readme_harness_focus() -> list[str]:
+    """Проверить, что README реально фокусируется на Harness-методологии."""
+    sections = content_lines_by_section(read_text("README.md"))
+    harness_lines = sum(
+        count for section, count in sections.items() if section in README_HARNESS_SECTIONS
+    )
+    other_lines = sum(
+        count for section, count in sections.items() if section not in README_HARNESS_SECTIONS
+    )
+    if harness_lines < other_lines:
+        return [
+            "README.md: содержательная часть про Harness должна быть не меньше "
+            f"остальной части ({harness_lines} < {other_lines})",
+        ]
+    return []
+
+
 def main() -> int:
     """Запустить проверку документального контракта."""
-    failures = check_required_text()
+    failures = [*check_required_text(), *check_readme_harness_focus()]
     if failures:
         print("Документальный контракт нарушен:", file=sys.stderr)
         for failure in failures:

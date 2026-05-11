@@ -25,7 +25,7 @@ from anki_deck_builder.anki_connect import (
 from anki_deck_builder.cache import LocalCache
 from anki_deck_builder.errors import AnkiConnectError, BuildError
 from anki_deck_builder.http_client import FetchResult
-from anki_deck_builder.models import BuildOptions, NormalizedEntry
+from anki_deck_builder.models import BuildOptions, NormalizedEntry, Sense, SenseExample
 
 
 class FakeFetcher:
@@ -253,10 +253,24 @@ def _entry(
         audio_american_url=(
             f"https://www.oxfordlearnersdictionaries.com/media/english/us_pron/{entry_word}.mp3"
         ),
-        definitions=(f"definition {index} one", f"definition {index} two"),
-        examples=(f"Use {entry_word} today.",),
-        examples_masked_html=("Use <mark>[...]</mark> today.",),
-        synonyms=(),
+        senses=(
+            Sense(
+                definition=f"definition {index} one",
+                examples=(
+                    SenseExample(
+                        text=f"Use {entry_word} today.",
+                        masked_html="Use <mark>[...]</mark> today.",
+                        hidden_word_count=1,
+                    ),
+                ),
+                synonyms=(),
+            ),
+            Sense(
+                definition=f"definition {index} two",
+                examples=(),
+                synonyms=(),
+            ),
+        ),
         card_due_positions=due_positions or (index * 2 - 1, index * 2),
     )
 
@@ -268,7 +282,6 @@ def _options(**overrides: object) -> BuildOptions:
         range_start=1,
         range_end=10,
         max_definitions=2,
-        max_examples=1,
         include_audio=True,
         english_variant="american",
         include_synonyms=False,
@@ -296,6 +309,12 @@ def test_selected_ipa_uses_chosen_english_variant() -> None:
     assert selected_ipa(_entry(1), _options(english_variant="british")) == "/wɜːd/"
 
 
+def test_selected_ipa_rejects_unknown_english_variant() -> None:
+    """Неверный вариант английского не подменяется American."""
+    with pytest.raises(BuildError, match="Неизвестный вариант английского"):
+        selected_ipa(_entry(1), _options(english_variant="canadian"))
+
+
 def test_card_templates_use_single_audio_ipa_and_compact_centered_style() -> None:
     """Шаблоны используют только выбранные IPA и озвучку с компактным стилем."""
     rendered_templates = "\n".join(
@@ -311,6 +330,20 @@ def test_card_templates_use_single_audio_ipa_and_compact_centered_style() -> Non
     assert "ipa_british" not in rendered_templates
     assert "ipa_american" not in rendered_templates
     assert "selected_audio" not in rendered_templates
+
+
+def test_card_templates_hide_examples_only_when_word_is_not_visible() -> None:
+    """Примеры скрываются только на вопросе Meaning -> Word."""
+    templates = {template["Name"]: template for template in CARD_TEMPLATES}
+
+    word_to_meaning = templates["Word -> Meaning"]
+    assert "{{examples_full_html}}" in word_to_meaning["Front"]
+    assert "{{examples_masked_html}}" not in word_to_meaning["Front"]
+    assert "{{examples_full_html}}" not in word_to_meaning["Back"]
+
+    meaning_to_word = templates["Meaning -> Word"]
+    assert "{{examples_masked_html}}" in meaning_to_word["Front"]
+    assert "{{examples_full_html}}" in meaning_to_word["Back"]
 
 
 def test_uploads_notes_to_anki_connect_with_model_deck_media_and_duplicate_options(
@@ -503,6 +536,32 @@ def test_reuses_audio_cache_on_second_upload(tmp_path: Path) -> None:
 
     assert second.cache_stats.audio_hits == 5
     assert len(fetcher.calls) == 5
+
+
+def test_force_refresh_redownloads_audio_cache_on_second_upload(tmp_path: Path) -> None:
+    """Принудительное обновление заново скачивает выбранное аудио."""
+    fetcher = FakeFetcher()
+    entries = tuple(_entry(index) for index in range(1, 6))
+    cache = LocalCache(tmp_path / "cache")
+
+    upload_entries_to_anki(
+        entries,
+        _options(),
+        cache=cache,
+        fetcher=fetcher,
+        client=FakeAnkiClient(model_exists=True),
+    )
+    second = upload_entries_to_anki(
+        entries,
+        _options(subdeck_name="Second", force_refresh=True),
+        cache=cache,
+        fetcher=fetcher,
+        client=FakeAnkiClient(model_exists=True),
+    )
+
+    assert second.cache_stats.audio_hits == 0
+    assert second.cache_stats.audio_misses == 5
+    assert len(fetcher.calls) == 10
 
 
 def test_existing_model_is_migrated_from_legacy_fields(tmp_path: Path) -> None:

@@ -8,7 +8,13 @@ from datetime import datetime
 import streamlit as st
 
 from anki_deck_builder.anki_connect import ROOT_DECK_NAME, full_deck_name
-from anki_deck_builder.errors import DeckBuilderError
+from anki_deck_builder.errors import (
+    CacheError,
+    CatalogError,
+    DeckBuilderError,
+    NormalizationError,
+    ProviderError,
+)
 from anki_deck_builder.models import (
     CEFR_ORDER,
     DEFAULT_SHUFFLE_SEED,
@@ -38,20 +44,21 @@ def _catalog_table_html(catalog: Catalog, *, limit: int = 200) -> str:
     """Подготовить компактную HTML-таблицу каталога без CSV-экспорта."""
     rows = []
     for entry in sort_entries(catalog.entries)[:limit]:
+        escaped_url = html.escape(entry.entry_url)
         rows.append(
             "<tr>"
             f"<td>{html.escape(entry.word)}</td>"
             f"<td>{html.escape(entry.part_of_speech)}</td>"
             f"<td>{html.escape(entry.cefr)}</td>"
             f"<td>{html.escape(entry.list_name)}</td>"
-            f'<td><a href="{html.escape(entry.entry_url)}" target="_blank">Open</a></td>'
+            f'<td><a href="{escaped_url}" target="_blank">{escaped_url}</a></td>'
             "</tr>",
         )
     body = "".join(rows)
     return (
         "<table>"
         "<thead><tr>"
-        "<th>Word</th><th>Part of speech</th><th>CEFR</th><th>List</th><th>Oxford</th>"
+        "<th>word</th><th>part_of_speech</th><th>cefr</th><th>list_name</th><th>entry_url</th>"
         "</tr></thead>"
         f"<tbody>{body}</tbody>"
         "</table>"
@@ -100,14 +107,13 @@ def _ui_error_message(error: DeckBuilderError) -> str:
         ),
         (("Каталог Oxford еще не загружен",), "The Oxford 5000 catalog has not been loaded yet."),
         (("нет определения",), "One selected entry has no definition, so the deck was not built."),
-        (("нет примеров",), "One selected entry has no examples, but examples are enabled."),
         (
             ("нет выбранной озвучки",),
             "One selected entry has no audio for the chosen English variant.",
         ),
         (
-            ("Предпросмотр должен содержать от 5 до 20 заметок",),
-            "The preview must contain 5 to 20 notes.",
+            ("Предпросмотр должен содержать минимум 5 заметок",),
+            "Select at least 5 notes before previewing.",
         ),
         (
             ("Конец диапазона должен быть не меньше начала",),
@@ -121,6 +127,14 @@ def _ui_error_message(error: DeckBuilderError) -> str:
     for needles, ui_message in translations:
         if all(needle in message for needle in needles):
             return ui_message
+    if isinstance(error, CatalogError):
+        return "The Oxford catalog could not be loaded or filtered. Check the catalog step."
+    if isinstance(error, ProviderError):
+        return "One selected Oxford entry could not be downloaded. Check the source URL."
+    if isinstance(error, NormalizationError):
+        return "One selected Oxford entry could not be parsed into a valid note."
+    if isinstance(error, CacheError):
+        return "The local cache is missing or corrupted. Refresh the affected data."
     return "The operation could not be completed. Check the selected options and try again."
 
 
@@ -212,11 +226,11 @@ def _options(catalog: Catalog) -> BuildOptions:
 
     with content_col:
         st.subheader("Card content")
-        variant_label = st.radio("Variant", ["American", "British"], horizontal=True)
-        include_audio = st.checkbox("Audio", value=True)
-        include_synonyms = st.checkbox("Synonyms", value=True)
-        max_definitions = st.slider("Definitions", 1, 5, 3)
-        max_examples = st.slider("Examples", 0, 3, 2)
+        variant_label = st.radio("English variant", ["American", "British"], horizontal=True)
+        include_audio = st.checkbox("Include audio", value=True)
+        include_synonyms = st.checkbox("Include synonyms", value=True)
+        max_definitions = st.slider("Definitions per note", 1, 3, 3)
+        st.caption("One best example is selected automatically for each definition.")
 
     with target_col:
         st.subheader("Anki target")
@@ -230,7 +244,6 @@ def _options(catalog: Catalog) -> BuildOptions:
         range_start=int(range_start),
         range_end=int(range_end),
         max_definitions=max_definitions,
-        max_examples=max_examples,
         include_audio=include_audio,
         english_variant="british" if variant_label == "British" else "american",
         include_synonyms=include_synonyms,
@@ -316,7 +329,11 @@ def _build_tab(service: DeckBuildService, catalog: Catalog | None) -> None:
 
     rows = st.session_state.get("preview_rows")
     if rows and st.session_state.get("preview_key") == settings_key:
-        st.success(f"{len(rows)} notes ready · {len(rows) * 2} cards expected")
+        selected_note_count = options.range_end - options.range_start + 1
+        st.success(
+            f"Preview ready: {len(rows)} of {selected_note_count} notes · "
+            f"{selected_note_count * 2} cards expected",
+        )
         with st.expander("Cache details", expanded=False):
             st.caption(f"Target deck: {full_deck_name(options.subdeck_name)}")
             st.caption(f"Preview cache: {st.session_state.get('preview_stats')}")

@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
+import re
+
 from bs4 import BeautifulSoup
 from bs4.element import Tag
 
 from anki_deck_builder.errors import NormalizationError
-from anki_deck_builder.example_masker import mask_marked_example
-from anki_deck_builder.models import CatalogEntry, NormalizedEntry, RawDictionaryEntry
+from anki_deck_builder.example_masker import mask_marked_example_result
+from anki_deck_builder.models import (
+    CatalogEntry,
+    NormalizedEntry,
+    RawDictionaryEntry,
+    Sense,
+    SenseExample,
+)
 from anki_deck_builder.url_utils import canonicalize_media_url
+
+SPACE_BEFORE_PUNCTUATION = re.compile(r"\s+([,.;:!?])")
 
 
 def _text(tag: Tag | None) -> str:
     """Вернуть очищенный текст HTML-узла."""
     if tag is None:
         return ""
-    return " ".join(tag.get_text(" ", strip=True).split())
+    value = " ".join(tag.get_text(" ", strip=True).split())
+    return SPACE_BEFORE_PUNCTUATION.sub(r"\1", value)
 
 
 def _first_attr(tag: Tag | None, attr_name: str) -> str:
@@ -45,9 +56,9 @@ class OxfordHtmlNormalizer:
 
         audio_british = self._audio_url(entry_root, ".pron-uk")
         audio_american = self._audio_url(entry_root, ".pron-us")
-        definitions, examples, examples_masked_html, synonyms = self._sense_data(entry_root, word)
+        senses = self._sense_data(entry_root, word)
 
-        if not definitions:
+        if not senses:
             raise NormalizationError(f"В записи Oxford нет определений: {raw.canonical_entry_url}")
 
         return NormalizedEntry(
@@ -59,10 +70,7 @@ class OxfordHtmlNormalizer:
             ipa_american=_text(entry_root.select_one(".phons_n_am .phon")),
             audio_british_url=audio_british,
             audio_american_url=audio_american,
-            definitions=tuple(definitions),
-            examples=tuple(examples),
-            examples_masked_html=tuple(examples_masked_html),
-            synonyms=tuple(synonyms),
+            senses=senses,
         )
 
     def _audio_url(self, entry_root: Tag, selector: str) -> str:
@@ -77,12 +85,9 @@ class OxfordHtmlNormalizer:
         self,
         entry_root: Tag,
         word: str,
-    ) -> tuple[list[str], list[str], list[str], list[str]]:
+    ) -> tuple[Sense, ...]:
         """Собрать определения, примеры и синонимы из основных senses."""
-        definitions: list[str] = []
-        examples: list[str] = []
-        examples_masked_html: list[str] = []
-        synonyms: list[str] = []
+        senses: list[Sense] = []
         sense_lists = [
             node for node in entry_root.find_all("ol", class_="senses_multiple", recursive=False)
         ]
@@ -94,22 +99,21 @@ class OxfordHtmlNormalizer:
                 if not isinstance(sense, Tag):
                     continue
                 definition = _text(sense.find(class_="def"))
-                if definition:
-                    definitions.append(definition)
-                for example, masked_html in self._examples_from_sense(sense, word):
-                    examples.append(example)
-                    examples_masked_html.append(masked_html)
-                synonyms.extend(self._synonyms_from_sense(sense))
-        return (
-            definitions,
-            examples,
-            examples_masked_html,
-            sorted(set(synonyms), key=synonyms.index),
-        )
+                if not definition:
+                    continue
+                synonyms = self._synonyms_from_sense(sense)
+                senses.append(
+                    Sense(
+                        definition=definition,
+                        examples=tuple(self._examples_from_sense(sense, word)),
+                        synonyms=tuple(sorted(set(synonyms), key=synonyms.index)),
+                    ),
+                )
+        return tuple(senses)
 
-    def _examples_from_sense(self, sense: Tag, word: str) -> list[tuple[str, str]]:
+    def _examples_from_sense(self, sense: Tag, word: str) -> list[SenseExample]:
         """Извлечь прямые примеры sense без вложенных Language Bank."""
-        result: list[tuple[str, str]] = []
+        result: list[SenseExample] = []
         for examples_list in sense.find_all("ul", class_="examples", recursive=False):
             for item in examples_list.find_all("li", recursive=False):
                 if not isinstance(item, Tag):
@@ -119,7 +123,14 @@ class OxfordHtmlNormalizer:
                     continue
                 example = _text(example_node)
                 if example:
-                    result.append((example, mask_marked_example(example_node, word)))
+                    masked = mask_marked_example_result(example_node, word)
+                    result.append(
+                        SenseExample(
+                            text=example,
+                            masked_html=masked.html,
+                            hidden_word_count=masked.hidden_word_count,
+                        ),
+                    )
         return result
 
     def _synonyms_from_sense(self, sense: Tag) -> list[str]:

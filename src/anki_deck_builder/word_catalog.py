@@ -24,6 +24,8 @@ from anki_deck_builder.models import (
 from anki_deck_builder.ordering import stable_shuffle
 from anki_deck_builder.url_utils import canonicalize_entry_url
 
+MIN_FULL_CATALOG_ENTRIES = 5_000
+
 
 def _tag_text(tag: Tag | None) -> str:
     """Вернуть очищенный текст тега."""
@@ -90,8 +92,25 @@ def download_catalog(cache: LocalCache, fetcher: Fetcher, *, force: bool = False
     result = fetcher.fetch_bytes(OXFORD_WORDLIST_URL)
     html = result.content.decode("utf-8", errors="replace")
     catalog = parse_catalog_html(html, source_url=result.final_url)
+    validate_full_catalog(catalog)
     cache.save_catalog(catalog)
     return catalog
+
+
+def validate_full_catalog(catalog: Catalog) -> None:
+    """Проверить, что скачанная страница похожа на полный Oxford 5000."""
+    if catalog.metadata.entry_count != len(catalog.entries):
+        raise CatalogError("Метаданные каталога не совпадают с числом записей")
+    if len(catalog.entries) < MIN_FULL_CATALOG_ENTRIES:
+        raise CatalogError(
+            f"Скачанный каталог Oxford выглядит неполным: "
+            f"{len(catalog.entries)} < {MIN_FULL_CATALOG_ENTRIES}",
+        )
+    missing_levels = [
+        level for level in CEFR_ORDER if catalog.metadata.cefr_counts.get(level, 0) == 0
+    ]
+    if missing_levels:
+        raise CatalogError(f"В каталоге Oxford нет уровней CEFR: {', '.join(missing_levels)}")
 
 
 def sort_entries(entries: tuple[CatalogEntry, ...]) -> tuple[CatalogEntry, ...]:

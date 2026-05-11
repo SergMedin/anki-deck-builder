@@ -17,6 +17,8 @@ from anki_deck_builder.models import (
     CatalogEntry,
     CatalogMetadata,
     NormalizedEntry,
+    Sense,
+    SenseExample,
 )
 
 DEFAULT_CACHE_DIR = Path(".cache/anki-deck-builder")
@@ -119,9 +121,13 @@ class LocalCache:
     def load_audio_path(self, audio_url: str, variant: str) -> Path | None:
         """Вернуть путь к аудио, если файл уже есть."""
         path = self.audio_path(audio_url, variant)
-        if path.exists() and path.stat().st_size > 0:
+        if not path.exists():
+            return None
+        if path.stat().st_size == 0:
+            raise CacheError(f"Аудиокэш поврежден: пустой файл {path}")
+        if path.is_file():
             return path
-        return None
+        raise CacheError(f"Аудиокэш поврежден: ожидался файл {path}")
 
     def save_audio(self, audio_url: str, variant: str, content: bytes) -> Path:
         """Сохранить аудио атомарно."""
@@ -156,6 +162,26 @@ class LocalCache:
             raise CacheError(f"Предметный кэш поврежден: {path}") from error
 
         try:
+            senses_raw = cast("list[dict[str, Any]]", payload["senses"])
+            senses = tuple(
+                Sense(
+                    definition=str(sense["definition"]),
+                    examples=tuple(
+                        SenseExample(
+                            text=str(example["text"]),
+                            masked_html=str(example["masked_html"]),
+                            hidden_word_count=(
+                                None
+                                if example.get("hidden_word_count") is None
+                                else int(example["hidden_word_count"])
+                            ),
+                        )
+                        for example in cast("list[dict[str, Any]]", sense["examples"])
+                    ),
+                    synonyms=tuple(str(item) for item in sense["synonyms"]),
+                )
+                for sense in senses_raw
+            )
             return NormalizedEntry(
                 word=str(payload["word"]),
                 part_of_speech=str(payload["part_of_speech"]),
@@ -165,10 +191,7 @@ class LocalCache:
                 ipa_american=str(payload["ipa_american"]),
                 audio_british_url=str(payload["audio_british_url"]),
                 audio_american_url=str(payload["audio_american_url"]),
-                definitions=tuple(str(item) for item in payload["definitions"]),
-                examples=tuple(str(item) for item in payload["examples"]),
-                examples_masked_html=tuple(str(item) for item in payload["examples_masked_html"]),
-                synonyms=tuple(str(item) for item in payload["synonyms"]),
+                senses=senses,
                 card_due_positions=tuple(
                     int(item) for item in payload.get("card_due_positions", ())
                 ),

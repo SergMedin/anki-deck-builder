@@ -1,0 +1,7 @@
+# Project-local Streamlit settings for the local-only V1 app.
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false

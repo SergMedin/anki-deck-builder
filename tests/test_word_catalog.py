@@ -25,6 +25,17 @@ class FailingFetcher:
         raise CatalogError(f"Oxford недоступен: {url}")
 
 
+class StaticFetcher:
+    """Загрузчик, возвращающий заданный HTML."""
+
+    def __init__(self, html: str) -> None:
+        self.html = html
+
+    def fetch_bytes(self, url: str) -> FetchResult:
+        """Вернуть HTML без сетевого запроса."""
+        return FetchResult(content=self.html.encode("utf-8"), final_url=url)
+
+
 def test_parses_oxford_5000_catalog_fields() -> None:
     """Парсер сохраняет обязательные поля каталога."""
     catalog = parse_catalog_html(fixture_text("wordlist.html"))
@@ -102,3 +113,13 @@ def test_failed_catalog_update_keeps_existing_cache(tmp_path: Path) -> None:
         download_catalog(cache, FailingFetcher(), force=True)
 
     assert cache.load_catalog().metadata.source_hash == original.metadata.source_hash
+
+
+def test_partial_catalog_download_is_rejected(tmp_path: Path) -> None:
+    """Скачанный неполный каталог не сохраняется как полный Oxford 5000."""
+    cache = LocalCache(tmp_path)
+
+    with pytest.raises(CatalogError, match="выглядит неполным"):
+        download_catalog(cache, StaticFetcher(fixture_text("wordlist.html")), force=True)
+
+    assert not cache.has_catalog()
