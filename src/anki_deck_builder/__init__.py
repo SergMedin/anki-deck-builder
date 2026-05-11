@@ -1,6 +1,16 @@
-"""Пакет Anki Deck Builder.
+"""Локальный загрузчик Anki-колод по Oxford 5000.
 
-Пакет намеренно не содержит продуктовой логики до PRD.
+Основная предметная логика не зависит от Streamlit и работает через сервисный
+слой, кэш, парсер Oxford и AnkiConnect.
 """
 
-__all__: list[str] = []
+from anki_deck_builder.models import BuildOptions, Catalog, CatalogEntry, NormalizedEntry
+from anki_deck_builder.service import DeckBuildService
+
+__all__ = [
+    "BuildOptions",
+    "Catalog",
+    "CatalogEntry",
+    "DeckBuildService",
+    "NormalizedEntry",
+]

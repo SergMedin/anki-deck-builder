@@ -33,3 +33,6 @@ just docs-check
 - `docs/system-design.md` - системный дизайн первой версии.
 - `docs/acceptance-scenario.md` - измеримый приемочный сценарий V1.
 - `docs/implementation-contract.md` - жесткие контракты реализации.
+
+`README.md` пишется на американском английском как публичная входная точка для
+GitHub. Остальные документы harness в `docs/` остаются русскоязычными.

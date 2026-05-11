@@ -1,104 +1,89 @@
 # Anki Deck Builder
 
-Anki Deck Builder - учебный Python-проект для практики harness-подхода к
-разработке вместе с OpenAI Codex.
+Anki Deck Builder is a local Streamlit app that turns Oxford Learner's
+Dictionaries entries into English-English Anki notes and uploads them through
+AnkiConnect. It is also a teaching project for the Harness Methodology: the
+product is useful, but the main lesson is how clear docs, commands, checks,
+agent rules, and QA keep AI-assisted development predictable.
 
-## Возможности проекта
+[Anki](https://apps.ankiweb.net/) is a flashcard app for spaced repetition. It
+is excellent for vocabulary because it schedules reviews, stores audio, syncs
+across devices, and can handle large study decks without manual planning.
 
-Первая целевая версия описана в [PRD](docs/prd.md): локальный веб-инструмент
-для сборки `.apkg` колоды Anki по словам Oxford 3000/5000 с английскими
-определениями, примерами, транскрипцией IPA, озвучкой и локальным кэшем.
+[Oxford 3000/5000](https://www.oxfordlearnersdictionaries.com/us/wordlists/oxford3000-5000)
+is Oxford's curated list of important English words for learners, grouped by
+CEFR level and linked to Oxford dictionary entries. Although the name says 5000,
+this app currently parses 5,943 catalog entries as of May 11, 2026, because the
+catalog includes word and part-of-speech combinations.
 
-Архитектурный разбор описан в [системном дизайне](docs/system-design.md): там
-зафиксированы границы подсистем, поток данных, кэширование, правила ошибок и
-точки будущего расширения.
+![Build Deck screen with word selection, card content, and Anki target settings](docs/assets/build-deck.png)
 
-Измеримый сценарий первой реализации описан в
-[приемочном сценарии V1](docs/acceptance-scenario.md), а жесткие технические
-контракты - в [контракте реализации](docs/implementation-contract.md).
+## What It Does
 
-Что не входит в проект, описано в [границах проекта](docs/non-goals.md).
+- Loads and caches the Oxford 3000/5000 catalog.
+- Lets you choose CEFR levels, a 1-based range, definitions, examples, shuffle
+  seed, American or British IPA/audio, and synonyms when available.
+- Shows a required preview before upload.
+- Uploads notes into `English::Oxford 5000::<subdeck>` through AnkiConnect v6.
+- Deduplicates by `word + part_of_speech` inside `English::Oxford 5000`.
+- Creates two cards per note: `Word -> Meaning` and `Meaning -> Word`.
+- Orders new cards by CEFR block: A1, A2, B1, B2, then C1, with deterministic
+  shuffle inside each level.
 
-Готовность изменений определяется через [Definition of Done](docs/definition-of-done.md):
-это проверяемый стандарт качества для кода, документации, тестов, кэша,
-пользовательских сценариев и обязательных команд.
+## Harness Methodology
 
-Предметная логика Anki пока не реализована. До начала реализации в проекте
-нет структуры расширения Anki, схем колод, генераторов, интерфейса командной
-строки и моделей предметной области.
+In this project, the harness is part of the product. It is the managed system of
+rules, constraints, commands, checks, and documentation around the code. The
+goal is simple: make human and AI-agent work reproducible instead of improvised.
 
-## Концепция harness
+The harness keeps scope explicit, ties behavior to acceptance criteria, gives
+agents stable instructions, centralizes commands in `just`, runs Python through
+`uv`, fails fast on invalid states, and requires both automated checks and
+manual QA through Chrome DevTools MCP for UI changes.
 
-В этом проекте используются два дополняющих подхода: системный анализ продукта
-и harness разработки. Системный анализ сначала фиксирует назначение, границы,
-поток данных и архитектурные решения, а harness удерживает реализацию в
-проверяемом и воспроизводимом контуре.
+Key harness files:
 
-Harness - это не отдельная методология, а инженерный подход: вокруг кода заранее
-строится управляемый контур правил, прав доступа, команд, проверок и
-документации. Смысл близок к `test harness`: не надеяться на память человека
-или агента, а направлять работу через воспроизводимые ограничения.
+- [AGENTS.md](AGENTS.md): agent rules, workflow, language policy, and required
+  commands.
+- [docs/prd.md](docs/prd.md): product goal and V1 behavior.
+- [docs/system-design.md](docs/system-design.md): module boundaries and data
+  flow.
+- [docs/implementation-contract.md](docs/implementation-contract.md): cache,
+  Oxford, Streamlit, and AnkiConnect contracts.
+- [docs/acceptance-scenario.md](docs/acceptance-scenario.md): measurable smoke
+  scenario.
+- [docs/non-goals.md](docs/non-goals.md): scope boundaries.
+- [docs/definition-of-done.md](docs/definition-of-done.md): quality bar before
+  work is considered complete.
 
-Цель harness - сделать работу человека и ИИ-агента предсказуемой: действия
-воспроизводимы, права явны, ошибки видны сразу, качество проверяется
-автоматически, а документы остаются достаточно короткими для чтения и загрузки
-в контекст.
+The public README and the Streamlit interface are written in American English.
+Project planning and harness docs are kept in Russian for local development.
 
-Без такого контура агенту легче перегрузить контекст, выполнить лишнее
-действие, скрыть ошибку, пропустить регрессию или получить результат, который
-невозможно надежно повторить.
+## Run Locally
 
-В harness проекта входят:
-
-- Настройки Codex: `.codex/config.toml` задает изоляцию, запросы разрешений,
-  поиск в интернете, права рабочей области и лимиты субагентов.
-- Инструкции агентам: `AGENTS.md` фиксирует язык, границы проекта, явные
-  ошибки, KISS/DRY/SOLID, правила субагентов и обязательные проверки.
-- Границы проекта: `docs/non-goals.md` запрещает самовольное расширение scope.
-- Приемочный сценарий: `docs/acceptance-scenario.md` фиксирует проверяемый
-  результат первой реализации.
-- Контракт реализации: `docs/implementation-contract.md` ограничивает модули,
-  кэш, провайдер Oxford, Streamlit и Anki-модель.
-- Инструменты Python: `uv` управляет версией Python, зависимостями и файлом
-  блокировки зависимостей.
-- Качество кода: `Ruff` выполняет статический анализ, сортирует импорты и
-  форматирует код.
-- Типы и тесты: `ty` проверяет типы, `pytest` запускает тесты.
-- Командный слой: `justfile` дает единый интерфейс команд.
-- Definition of Done: `docs/definition-of-done.md` задает проверяемый минимум
-  готовности для изменений.
-- Harness-проверки: `just harness-check` проверяет ключевые инварианты DoD,
-  границ проекта, Codex-конфига и правил локальных артефактов.
-- Ручная QA-проверка: DoD требует отдельного QA-субагента, который проверяет
-  веб-интерфейс через Chrome DevTools MCP и возвращает отчет.
-- Защита коммитов: `pre-commit` запускает быструю проверку перед коммитом и
-  полную проверку перед отправкой изменений.
-- Документация: Markdown-файлы держатся короткими, чтобы их было легко читать
-  человеку и загружать агенту в контекст.
-- Автоматическая проверка в GitHub: GitHub Actions запускает тот же `just check`
-  в чистой среде после push или pull request, чтобы подтвердить
-  воспроизводимость проекта вне локальной машины.
-
-## Как запустить
-
-Нужны установленные `uv` и `just`.
+Install `uv`, `just`, and Anki with the AnkiConnect add-on enabled.
 
 ```bash
 just setup
 just verify
+just app
 ```
 
-- `just setup` синхронизирует окружение через `uv` и устанавливает проверки
-  перед коммитом и отправкой изменений.
-- `just verify` быстро проверяет, что окружение работает и пакет импортируется.
+Open the app and follow the two-step flow:
 
-Если `just verify` прошел, каркас проекта готов к работе.
+1. `Oxford 5000 Catalog`: load or refresh the word list.
+2. `Build Deck`: choose notes, preview them, and upload to Anki.
 
-Во время разработки после правок можно запускать `just fmt`: он применяет
-автоисправления `Ruff` и форматирует Python-код. Это не шаг установки, а
-удобная команда перед полной проверкой.
+## Quality Commands
 
-`just check` запускает полный контур качества: файл блокировки зависимостей,
-`justfile`, статический анализ, форматирование, типы, тесты, размер
-Markdown-документов и harness-проверки. Его запускают перед передачей работы,
-перед отправкой изменений и в GitHub Actions.
+Use project commands instead of ad hoc commands:
+
+```bash
+just fmt
+just test-one tests/test_anki_connect.py
+just check
+```
+
+`just check` runs the full harness: lock-file checks, `justfile` formatting,
+Codex config checks, linting, formatting, Markdown limits, harness checks, type
+checks, and tests.

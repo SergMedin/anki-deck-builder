@@ -7,7 +7,11 @@ authors = [
     { name = "SergMedin", email = "47296603+SergMedin@users.noreply.github.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "beautifulsoup4>=4.14.3",
+    "requests>=2.33.1",
+    "streamlit>=1.57.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.11.13,<0.12.0"]
@@ -31,6 +35,11 @@ src = ["src", "tests", "scripts"]
 target-version = "py313"
 
 [tool.ruff.lint]
+ignore = [
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
 select = [
     "ANN",
     "ARG",
@@ -49,7 +58,7 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/**/*.py" = ["T201"]
-"tests/**/*.py" = ["S101"]
+"tests/**/*.py" = ["PLR2004", "S101"]
 
 [tool.ruff.format]
 docstring-code-format = true

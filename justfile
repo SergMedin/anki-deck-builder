@@ -24,6 +24,10 @@ setup:
 verify:
     uv run python -c "import anki_deck_builder"
 
+# Запустить локальный Streamlit-интерфейс.
+app:
+    uv run streamlit run src/anki_deck_builder/web_ui.py
+
 # Намеренно обновить lock-файл после изменения зависимостей.
 lock:
     uv lock
@@ -53,6 +57,10 @@ test:
 # Запустить один тестовый путь через проектное окружение.
 test-one target:
     uv run pytest "{{ target }}"
+
+# Проверить smoke-загрузку AnkiConnect на фикстурах без живой Anki.
+smoke-fixture:
+    uv run pytest tests/test_anki_connect.py::test_uploads_notes_to_anki_connect_with_model_deck_media_and_duplicate_options
 
 # Проверить файлы настроек проекта.
 config-check:

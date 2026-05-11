@@ -85,7 +85,7 @@ def tracked_files() -> list[str]:
     """Вернуть файлы, которые Git уже отслеживает."""
     git_path = which("git")
     if git_path is None:
-        raise RuntimeError("Не найден исполняемый файл git")  # noqa: RUF001
+        raise RuntimeError("Не найден исполняемый файл git")
 
     result = subprocess.run(  # noqa: S603
         [git_path, "ls-files"],
